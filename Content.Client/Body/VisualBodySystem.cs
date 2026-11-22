@@ -285,6 +285,7 @@ public sealed partial class VisualBodySystem : SharedVisualBodySystem
             applied.Add(marking);
         }
         ScaleProfile(target.Owner, target.Comp); // Nebula edit
+        QueueBodyFit(ent, target.Owner); // Nebula - DeepLagoon
         ent.Comp.AppliedMarkings = applied;
     }
 

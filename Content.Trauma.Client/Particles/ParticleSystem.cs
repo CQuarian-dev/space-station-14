@@ -153,7 +153,11 @@ public sealed partial class ParticleSystem : EntitySystem
 
         var emitter = CreateEmitter(proto, coords, attachedEntity);
         emitter.ColorOverride = colorOverride;
-        emitter.Overrides = overrides; // Nebula - Monolith
+        // Nebula start - Monolith
+        emitter.Overrides = overrides;
+        if (overrides?.EmitAngle is { } emitAngle)
+            emitter.EffectiveEmitAngle = (float) emitAngle.Theta;
+        // Nebula end
 
         if (proto.Burst)
         {

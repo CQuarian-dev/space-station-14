@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+using Content.Client._DeepLagoon.BodyCustomization;
 using Content.Shared._Nebula.Humanoid.Markings;
 using Content.Shared.Body;
 using Content.Shared.Humanoid;
@@ -21,6 +22,7 @@ public sealed partial class VisualBodySystem
 {
     [Dependency] private InventorySystem _inventory = default!;
     [Dependency] private SharedContainerSystem _containers = default!;
+    [Dependency] private ClothingBodyFitSystem _bodyFit = default!;
 
     /// <summary>
     /// Slots that cover the chest and groin, the same ones the ERP panel checks for exposed body parts.
@@ -37,12 +39,16 @@ public sealed partial class VisualBodySystem
     {
         if ((args.SlotFlags & GenitalCoveringSlots) != 0)
             RefreshGenitals(uid);
+        else
+            _bodyFit.Queue(uid); // underwear doesn't hide genitals, but it is fitted over them
     }
 
     private void OnGenitalsUnequip(EntityUid uid, HumanoidProfileComponent comp, DidUnequipEvent args)
     {
         if ((args.SlotFlags & GenitalCoveringSlots) != 0)
             RefreshGenitals(uid);
+        else
+            _bodyFit.Queue(uid); // underwear doesn't hide genitals, but it is fitted over them
     }
 
     /// <summary>
@@ -50,6 +56,7 @@ public sealed partial class VisualBodySystem
     /// </summary>
     private void RefreshGenitals(EntityUid body)
     {
+        _bodyFit.Queue(body); // soft clothing takes the shape of what it covers
         if (!_containers.TryGetContainer(body, BodyComponent.ContainerID, out var organs))
             return;
 
@@ -67,6 +74,15 @@ public sealed partial class VisualBodySystem
     /// <summary>
     /// Jumpsuits and outer clothing cover the genitals; undergarment markings don't, like on the ERP panel.
     /// </summary>
+    /// <summary>
+    /// Clothing is fitted again whenever the genital markings change, e.g. a new breast size.
+    /// </summary>
+    private void QueueBodyFit(Entity<VisualOrganMarkingsComponent> organ, EntityUid body)
+    {
+        if (organ.Comp.MarkingData.Layers.Contains(HumanoidVisualLayers.Breasts))
+            _bodyFit.Queue(body);
+    }
+
     private bool GenitalsCovered(Entity<VisualOrganMarkingsComponent> organ)
     {
         if (Comp<OrganComponent>(organ).Body is not { } body
