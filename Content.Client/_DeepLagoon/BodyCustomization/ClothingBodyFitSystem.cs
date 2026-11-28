@@ -1,14 +1,10 @@
 // Ported from DeepLagoon by Nebula.
-// Nebula: only the anatomy fit is ported. The parts come from the genital markings of the torso organ instead of the
-// DeepLagoon body feature catalog, and the face, hair and species anatomy displacement fits are left out.
 using System.Linq;
 using System.Numerics;
 using System.Text;
 using Content.Client._DeepLagoon.Tattoos;
 using Content.Client.Inventory;
-using Content.Shared._LuaM.Clothing;
 using Content.Shared._Nebula.Humanoid.Markings;
-using Content.Shared.Armor;
 using Content.Shared.Body;
 using Content.Shared.Clothing;
 using Content.Shared.Clothing.Components;
@@ -31,30 +27,13 @@ using Color = Robust.Shared.Maths.Color;
 
 namespace Content.Client._DeepLagoon.BodyCustomization;
 
-/// <summary>
-/// Fits soft clothing to the genitals it covers, so a jumpsuit or coat shows the shape of the breasts under it.
-/// Geometry is cached and uploaded only on appearance/equipment changes; the original RSI still supplies animation,
-/// direction, lighting and tint. No RSI or texture shared with another character is modified.
-/// </summary>
 public sealed partial class ClothingBodyFitSystem : EntitySystem
 {
     private const string ShaderId = "DeepLagoonClothingBodyFit";
     private const int IdleCacheLimit = 128;
 
-    /// <summary>
-    /// Nebula: the largest size step fabric follows. Bigger breasts still stretch clothing only this far,
-    /// so a garment keeps a readable shape and stays clear of the hands.
-    /// </summary>
-    private const int MaxFitStep = 4;
-
-    /// <summary>
-    /// Nebula: slots whose clothing can stretch, with the Lua underwear slots in place of DeepLagoon's.
-    /// </summary>
     private static readonly string[] FitSlots = ["jumpsuit", "outerClothing", "neck", "underwearb", "underweart"];
 
-    /// <summary>
-    /// Underwear only partly covers a part, so it is fitted even where it leaves skin showing.
-    /// </summary>
     private static bool IsUnderwear(string slot) => slot is "underwearb" or "underweart";
 
     [Dependency] private SpriteSystem _sprites = default!;
@@ -89,10 +68,7 @@ public sealed partial class ClothingBodyFitSystem : EntitySystem
     {
         base.Initialize();
 
-        // Nebula: clothing re-renders its layers on equip and on appearance changes, so fit again after each render
         SubscribeLocalEvent<HumanoidProfileComponent, EquipmentVisualsUpdatedEvent>(OnEquipmentVisualsUpdated);
-        // Component lifecycle subscriptions belong to their owning systems. Observe removal without
-        // competing with SpriteSystem for an exclusive event.
         EntityManager.ComponentRemoved += OnComponentRemoved;
     }
 
@@ -110,9 +86,6 @@ public sealed partial class ClothingBodyFitSystem : EntitySystem
         }
     }
 
-    /// <summary>
-    /// Nebula: fits the body again on the next frame, after the clothing and marking layers of this frame exist.
-    /// </summary>
     public void Queue(EntityUid uid)
     {
         _queued.Add(uid);
@@ -157,16 +130,12 @@ public sealed partial class ClothingBodyFitSystem : EntitySystem
         while (items.NextItem(out var item, out var slot))
         {
             if (FitSlots.Contains(slot.Name) &&
-                IsSoft(item) &&
+                HasComp<ClothingComponent>(item) &&
                 slots.VisualLayerKeys.TryGetValue(slot.Name, out var keys))
                 ApplyParts(uid, slot.Name, sprite, keys, body, parts, hands);
         }
     }
 
-    /// <summary>
-    /// Nebula: the shapes of the genital markings on the body's organs. Each sprite of a marking and of its
-    /// child markings (the back half of breasts) is a side; the anchor is its smallest size, where it attaches.
-    /// </summary>
     private List<Part> GenitalParts(EntityUid uid, SpriteComponent sprite)
     {
         var parts = new List<Part>();
@@ -194,7 +163,7 @@ public sealed partial class ClothingBodyFitSystem : EntitySystem
                     var layers = new List<SpriteComponent.Layer>();
                     var shapes = new List<RSI.State>();
                     var anchors = new List<RSI.State>();
-                    var size = Math.Min(proto.SizedStates.StepIndex(marking.Size), MaxFitStep);
+                    var size = proto.SizedStates.StepIndex(marking.Size);
                     AddSides(proto, size, tone, chest, layers, shapes, anchors);
                     foreach (var suffix in proto.ChildMarkingsSuffix)
                     {
@@ -226,21 +195,16 @@ public sealed partial class ClothingBodyFitSystem : EntitySystem
             if (FindState(rsi, sized, i, size, tone) is not { } shape)
                 continue;
 
-            // The smallest size that has this side describes where the part attaches to the body.
             RSI.State? anchor = null;
             for (var step = 0; step < sized.Steps.Count && anchor == null; step++)
                 anchor = FindState(rsi, sized, i, step, tone);
 
-            // genital markings draw with the body's transform, so the torso layer places them
             layers.Add(chest);
             shapes.Add(shape);
             anchors.Add(anchor ?? shape);
         }
     }
 
-    /// <summary>
-    /// The toned art first, then the neutral art, the same order VisualBodySystem draws them in.
-    /// </summary>
     private static RSI.State? FindState(RSI rsi, MarkingSizedStates sized, int sprite, int? size, string tone)
     {
         if (sized.State(sprite, size, tone) is { } toned && rsi.TryGetState(toned, out var state))
@@ -273,9 +237,6 @@ public sealed partial class ClothingBodyFitSystem : EntitySystem
                 continue;
             equipment.Add((key, layer, displacement));
         }
-        // One garment can contain separate shirt, trousers, belt and insignia layers. They must use
-        // the same fabric silhouette, otherwise each computes a different warp and opens seams.
-        // Snapshot transforms before FitLayer scales any of the live layers for the padded quad.
         var fabric = equipment.Select(e => new SpriteComponent.Layer(e.Layer, sprite)).ToList();
         foreach (var (key, layer, displacement) in equipment)
         {
@@ -303,20 +264,6 @@ public sealed partial class ClothingBodyFitSystem : EntitySystem
                 result.Add(native);
         }
         return result.Distinct().ToList();
-    }
-
-    /// <summary>
-    /// Fabric stretches, armor and space suits don't. Lab coats and winter coats have minor armor and still count as fabric.
-    /// </summary>
-    private bool IsSoft(EntityUid item)
-    {
-        // Nebula: hardsuits and EVA suits carry speed tiered footsteps; DeepLagoon marks their bases rigid by hand
-        if (!HasComp<ClothingComponent>(item) || HasComp<SpeedTieredFootstepsComponent>(item))
-            return false;
-
-        return !TryComp<ArmorComponent>(item, out var armor) ||
-               !armor.Modifiers.Coefficients.Any(p => p.Key.Id is "Blunt" or "Slash" or "Piercing" && p.Value < .8f) &&
-               !armor.Modifiers.FlatReductions.Any(p => p.Key.Id is "Blunt" or "Slash" or "Piercing" && p.Value > 0);
     }
 
     private void FitLayer(EntityUid uid, string slot, string key, SpriteComponent sprite,
@@ -370,9 +317,6 @@ public sealed partial class ClothingBodyFitSystem : EntitySystem
         shader.SetParameter("frameSize", (Vector2) state.Size);
         shader.SetParameter("frameCount", state.DelayCount);
         shader.SetParameter("directionCount", state.Icons.Length);
-        // Pack each rectangle into one uniform location to stay below the stock
-        // client's signed-byte uniform cache limit, without reducing frame capacity.
-        // Color arrays are converted to linear on upload; pre-encode numeric bounds.
         var bounds = new Color[64];
         for (var direction = 0; direction < state.Icons.Length; direction++)
         for (var frame = 0; frame < state.DelayCount; frame++)
@@ -386,8 +330,6 @@ public sealed partial class ClothingBodyFitSystem : EntitySystem
                 region.Right / backing.Width, 1 - region.Top / backing.Height));
         }
         shader.SetParameter("directionBounds", bounds);
-        // A non-drawing copy supplies the frame's atlas extent and dirties the sampler binding.
-        // Its origin can change between queued draws; the shader reads the origin from each quad.
         var helper = new SpriteComponent.Layer(layer, sprite)
         {
             CopyToShaderParameters = new SpriteComponent.CopyToShaderParameters(key) { ParameterUV = "sourceUV" },
@@ -461,11 +403,7 @@ public sealed partial class ClothingBodyFitSystem : EntitySystem
                     }
                     var displaced = displacement?.ActualState is { } displacementState
                         ? Read(displacementState, DirectionFor(displacement!, displacementState, worldDirection), 0) : null;
-                    // Nebula: side views keep the original garment. There the arm hangs in front of the torso, and a
-                    // sleeve pulled forward with the chest would leave the hand and held items floating over it.
-                    var sideView = worldDirection is (int) RsiDirection.East or (int) RsiDirection.West;
-                    using var fitted = sideView ? null
-                        : ClothingBodyFitMap.Build(skin, shapes, coverage, displaced, padding, hands: handMask, contours: contours);
+                    using var fitted = ClothingBodyFitMap.Build(skin, shapes, coverage, displaced, padding, hands: handMask, contours: contours);
                     changed |= fitted != null;
                     using var identity = fitted == null ? ClothingBodyFitMap.Build(skin, [], coverage, displaced, padding, true) : null;
                     var map = fitted ?? identity;

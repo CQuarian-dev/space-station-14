@@ -12,7 +12,6 @@ namespace Content.Client._DeepLagoon.Tattoos;
 
 public static class TattooSpriteFrames
 {
-    /// <summary>CPU frames from both loose RSI PNGs and shipped RSIC sheets, including animation.</summary>
     public static Image<Rgba32> Read(RSI.State state, int direction, int frame = 0)
     {
         var resources = IoCManager.Resolve<IResourceCache>();
@@ -31,8 +30,6 @@ public static class TattooSpriteFrames
         }
         else
         {
-            // GPU frame offsets retain the original PNG index even after differing directional
-            // animation delays have been folded. DelayCount is NOT the source PNG frame count.
             var all = state.RSI.SelectMany(s => s.Icons).SelectMany(d => d).Cast<AtlasTexture>().Select(t => t.SubRegion).ToArray();
             var originX = all.Min(r => r.Left);
             var originY = all.Min(r => r.Top);

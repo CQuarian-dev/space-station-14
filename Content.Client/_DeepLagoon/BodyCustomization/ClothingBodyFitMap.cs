@@ -6,12 +6,6 @@ using SixLabors.ImageSharp.PixelFormats;
 
 namespace Content.Client._DeepLagoon.BodyCustomization;
 
-/// <summary>
-/// Builds an inverse, nearest-pixel cloth warp. Coordinates refer to the original clothing frame,
-/// including the species displacement. RG store integer source pixels, B stores cloth lighting
-/// (128 is neutral), A stores displacement opacity.
-/// Keeping the fabric's alpha (rather than painting the body's silhouette) preserves cut-outs and hems.
-/// </summary>
 public static class ClothingBodyFitMap
 {
     public readonly record struct Anatomy(Image<Rgba32> Shape, Image<Rgba32> Anchor, bool StretchVertically = true,
@@ -65,8 +59,6 @@ public static class ClothingBodyFitMap
                 total++;
                 if (coverage[y * width + x] >= 128) covered++;
             }
-            // Side sprites often leave a hand cut-out inside the attachment. Test the fabric at the
-            // body's attaching edge as well; an interior cut-out must not discard the entire part.
             var edgeTotal = 0;
             var edgeCovered = 0;
             for (var y = 0; y < height; y++)
@@ -80,9 +72,6 @@ public static class ClothingBodyFitMap
                 if (root.Y >= center)
                 { edgeTotal++; if (coverage[y * width + (int) row.Y] >= 128) edgeCovered++; }
             }
-            // Use only the undeformed attachment, never a large part overlapping unrelated pants.
-            // Briefs and narrow bra straps deliberately cover only a small part of
-            // the attachment. Fit their existing fabric while preserving its cut-outs.
             if (total == 0 || (partialCoverage
                     ? covered == 0 && edgeCovered == 0
                     : covered * 2 < total && (edgeTotal == 0 || edgeCovered * 2 < edgeTotal))) continue;
@@ -91,8 +80,6 @@ public static class ClothingBodyFitMap
                 foreach (var detail in contours)
                 {
                     if (!ReferenceEquals(detail.Shape, shape)) continue;
-                    // The upper third of the small rear attachment joins the lower back. Larger
-                    // shapes can reach farther up, but must not imprint their volume on the shirt.
                     var start = detail.BelowWaist
                         ? FirstRow(anchorRows) + (LastRow(anchorRows) + 1 - FirstRow(anchorRows)) / 3
                         : 0;
@@ -107,8 +94,6 @@ public static class ClothingBodyFitMap
             {
                 var shapeTop = FirstRow(shapeRows);
                 var anchorTop = FirstRow(anchorRows);
-                // Cloth over a hanging part must come from its attachment, not from the bare crotch or
-                // trouser leg further down the image. The inverse patch stretches the same fabric vertically.
                 if (stretchVertically && shapeBottom - shapeTop > anchorBottom - anchorTop + 2)
                     patches.Add((shapeRows, shapeTop, shapeBottom, anchorTop, anchorBottom));
             }
@@ -150,7 +135,6 @@ public static class ClothingBodyFitMap
         }
         if (!changed && !force) return null;
 
-        // A short falloff connects fabric across pixel steps without narrowing the required silhouette.
         var smoothLeft = Smooth(left);
         var smoothRight = Smooth(right);
         var result = new Image<Rgba32>(width + padding * 2, height + padding * 2);
@@ -187,8 +171,6 @@ public static class ClothingBodyFitMap
                 var r = bounds.Y + 1 + growRight;
                 if (px < l || px >= r)
                 {
-                    // Sleeves and trim outside the new torso stay at their original coordinates.
-                    // Translating these pixels by the torso growth adds the sleeve width a second time.
                     row = y - padding;
                 }
                 else if (px < center)
@@ -199,10 +181,6 @@ public static class ClothingBodyFitMap
                     while (end < center && coverage[row * width + end] >= 128) end++;
                     var pivot = Math.Min(center, end);
                     var destinationPivot = Math.Max(pivot, original[ty].X);
-                    // Stretch only the contiguous fabric on this side. Keep hand holes and open
-                    // jacket fronts anchored instead of carrying them into the expanded silhouette.
-                    // Some trousers are narrower than the skin row (notably digitigrade legs).
-                    // Rear volume must reach the fabric edge even when it stays inside that skin row.
                     if ((growLeft > 0 || preserveRow) && start < pivot && px < destinationPivot && l < start)
                         px = start + (px - l) * (pivot - start) / (destinationPivot - l);
                 }
@@ -222,9 +200,6 @@ public static class ClothingBodyFitMap
             if (row >= 0 && row < height && column >= 0 && column < width)
             {
                 var dx = x - padding;
-                // Hands (and gloves drawn over them) do not move with hanging anatomy. Do not drag
-                // their openings down into previously covered fabric. Restore that fabric from the
-                // original destination texel; unrelated garment cut-outs still follow the warp.
                 if (hands != null && dx >= 0 && dx < width && y >= padding && y < height + padding &&
                     coverage[row * width + column] < 128 && handPixels[row * width + column].A >= 128 &&
                     handPixels[ty * width + dx].A < 128 && coverage[ty * width + dx] >= 128)
@@ -232,9 +207,6 @@ public static class ClothingBodyFitMap
                     row = ty;
                     column = dx;
                 }
-                // The gap between native legs is not a cut-out in the fabric. A hanging part can
-                // cover it: sample the adjacent trouser fabric instead of stretching the leg gap.
-                // Actual garment cut-outs over opaque skin remain transparent.
                 if (dx >= 0 && dx < width && y >= padding && y < height + padding &&
                     targetPixels[ty * width + dx].A >= 128 && bodyPixels[ty * width + dx].A < 128 &&
                     coverage[row * width + column] < 128 && bodyPixels[row * width + column].A < 128 &&
@@ -257,8 +229,6 @@ public static class ClothingBodyFitMap
                     var surface = contour[ty * width + dx];
                     var cx = column + (int) MathF.Round(surface.X);
                     var cy = row + (int) MathF.Round(surface.Y);
-                    // Bending a fabric pattern must not move a cut-out into covered skin or pull
-                    // a fixed hand opening along with it. All garment layers share this map.
                     if (cx >= 0 && cx < width && cy >= 0 && cy < height &&
                         coverage[cy * width + cx] == coverage[row * width + column] &&
                         (hands == null || handPixels[cy * width + cx].A < 128))
@@ -275,11 +245,6 @@ public static class ClothingBodyFitMap
             : y;
     }
 
-    /// <summary>
-    /// A soft volume hint derived only from the part's silhouette. Never transfer skin color or
-    /// anatomical surface details onto clothing. A blurred distance field follows the lobes of the
-    /// selected shape, bends its fabric pattern by at most one texel, and lights it from above.
-    /// </summary>
     private static void AddContour(Image<Rgba32> shape, Vector3[] output, int firstRow)
     {
         var width = shape.Width;
@@ -315,8 +280,6 @@ public static class ClothingBodyFitMap
         }
         if (maximum == 0) return;
         var amount = Math.Min(1, maximum / 3);
-        // These paired parts may have a completely joined silhouette (especially the rear view).
-        // A broad, shallow valley hints at two volumes without printing anatomy details on fabric.
         var center = (left + right) / 2f;
         var valleyWidth = Math.Max(1, (right - left + 1) * .08f);
         for (var i = 0; i < distance.Length; i++)

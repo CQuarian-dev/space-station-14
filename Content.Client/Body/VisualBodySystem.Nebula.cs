@@ -15,18 +15,12 @@ using Robust.Shared.Containers;
 
 namespace Content.Client.Body;
 
-/// <summary>
-/// Nebula - WolfGate. Draws the size step and skin-toned art of markings with <see cref="MarkingPrototype.SizedStates"/>.
-/// </summary>
 public sealed partial class VisualBodySystem
 {
     [Dependency] private InventorySystem _inventory = default!;
     [Dependency] private SharedContainerSystem _containers = default!;
     [Dependency] private ClothingBodyFitSystem _bodyFit = default!;
 
-    /// <summary>
-    /// Slots that cover the chest and groin, the same ones the ERP panel checks for exposed body parts.
-    /// </summary>
     private const SlotFlags GenitalCoveringSlots = SlotFlags.INNERCLOTHING | SlotFlags.OUTERCLOTHING;
 
     private void InitializeGenitals()
@@ -40,7 +34,7 @@ public sealed partial class VisualBodySystem
         if ((args.SlotFlags & GenitalCoveringSlots) != 0)
             RefreshGenitals(uid);
         else
-            _bodyFit.Queue(uid); // underwear doesn't hide genitals, but it is fitted over them
+            _bodyFit.Queue(uid);
     }
 
     private void OnGenitalsUnequip(EntityUid uid, HumanoidProfileComponent comp, DidUnequipEvent args)
@@ -48,15 +42,12 @@ public sealed partial class VisualBodySystem
         if ((args.SlotFlags & GenitalCoveringSlots) != 0)
             RefreshGenitals(uid);
         else
-            _bodyFit.Queue(uid); // underwear doesn't hide genitals, but it is fitted over them
+            _bodyFit.Queue(uid);
     }
 
-    /// <summary>
-    /// Redraws the markings of organs that can carry genitals, so they hide or show with the clothing.
-    /// </summary>
     private void RefreshGenitals(EntityUid body)
     {
-        _bodyFit.Queue(body); // soft clothing takes the shape of what it covers
+        _bodyFit.Queue(body);
         if (!_containers.TryGetContainer(body, BodyComponent.ContainerID, out var organs))
             return;
 
@@ -71,12 +62,6 @@ public sealed partial class VisualBodySystem
         }
     }
 
-    /// <summary>
-    /// Jumpsuits and outer clothing cover the genitals; undergarment markings don't, like on the ERP panel.
-    /// </summary>
-    /// <summary>
-    /// Clothing is fitted again whenever the genital markings change, e.g. a new breast size.
-    /// </summary>
     private void QueueBodyFit(Entity<VisualOrganMarkingsComponent> organ, EntityUid body)
     {
         if (organ.Comp.MarkingData.Layers.Contains(HumanoidVisualLayers.Breasts))
@@ -106,12 +91,10 @@ public sealed partial class VisualBodySystem
 
         var tone = ProtoMan.Resolve(organ.Comp.MarkingData.Group, out var group) ? group.ArtTone : string.Empty;
 
-        // toned art first, then the neutral art for shapes that have no toned variant
         if (TrySetState(target, spriteLayer, rsi, sized.State(spriteIndex, marking.Size, tone))
             || tone.Length > 0 && TrySetState(target, spriteLayer, rsi, sized.State(spriteIndex, marking.Size, string.Empty)))
             return;
 
-        // no art for this step, e.g. small breasts have nothing behind the body
         _sprite.LayerSetRsiState(target.AsNullable(), spriteLayer, RSI.StateId.Invalid);
     }
 

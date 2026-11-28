@@ -43,11 +43,8 @@ public partial record struct Marking
     [DataField]
     public MarkingGradient? Gradient;
 
-    /// <summary>
-    /// Nebula - WolfGate. Size step for markings with <see cref="MarkingPrototype.SizedStates"/>, null for the default step.
-    /// </summary>
     [DataField]
-    public int? Size;
+    public int? Size; // Nebula - WolfGate
     // Nebula end
 
     public Marking()

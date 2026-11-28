@@ -10,7 +10,7 @@
       limit: 6
       required: false
     # Nebula end
-    # Nebula start - WolfGate, genitals are opt-in and never rolled for random profiles
+    # Nebula start - WolfGate
     enum.HumanoidVisualLayers.Breasts:
       limit: 1
       required: false
